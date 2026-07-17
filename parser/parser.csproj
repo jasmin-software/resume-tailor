@@ -11,6 +11,7 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Agents.AI.Foundry" Version="1.13.0-preview.260703.1" />
+    <PackageReference Include="PdfPig" Version="0.1.15" />
   </ItemGroup>
 
 </Project>

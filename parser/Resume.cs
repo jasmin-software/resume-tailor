@@ -1,5 +1,6 @@
 public class Resume
 {
+    public string Id { get; set; } = string.Empty;
     public PersonalInformation PersonalInformation { get; set; } = new();
     public string Summary { get; set; } = string.Empty;
 
