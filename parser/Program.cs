@@ -40,7 +40,25 @@ var resumeAgent = client.GetChatClient(model)
                 Extract the candidate's resume information into the requested JSON schema. 
                 If specific information is missing from the source text, 
                 do NOT invent data or fill in blanks with placeholder values; 
-                leave those fields null or empty.
+                leave those fields empty.
+                """
+        }
+    });
+
+var jobDescriptionAgent = client.GetChatClient(model)
+    .AsIChatClient()
+    .AsAIAgent(options: new ChatClientAgentOptions
+    {
+        Name = "JobDescriptionParser",
+        ChatOptions = new()
+        {
+            ResponseFormat = ChatResponseFormat.ForJsonSchema<JobDescription>(),
+            Temperature = 0.0f,
+            Instructions = """
+                Extract the job description information into the requested JSON schema. 
+                If specific information is missing from the source text, 
+                do NOT invent data or fill in blanks with placeholder values; 
+                leave those fields empty.
                 """
         }
     });
@@ -48,233 +66,67 @@ var resumeAgent = client.GetChatClient(model)
 var embeddingClient =
     client.GetEmbeddingClient("openai/text-embedding-3-small");
 
-// TODO: If it is the same as the existing resume, skip (by using the computed sha256)
-var resumeString = ResumeProcessor.ReadResume("input/JasminGoh.pdf");
 
-// via LLM (NOTE: empty fields are empty list)
-// var agentResponse = await resumeAgent.RunAsync(resumeString);
-// Resume parsedResume = JsonSerializer.Deserialize<Resume>(agentResponse.Text, new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
+await ResumeProcessor.Process("input/JasminGoh.pdf", resumeAgent, embeddingClient);
 
-// or locally (NOTE: empty fields are null)
-var resumeJson = File.ReadAllText("output/resume.json");
-Resume parsedResume = JsonSerializer.Deserialize<Resume>(resumeJson, new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
-
-var resumeChunks = ResumeProcessor.ConvertToChunk(parsedResume);
-if (!File.Exists("output/resumeChunks.json"))
-    await File.WriteAllTextAsync("output/resumeChunks.json", JsonSerializer.Serialize(resumeChunks));
-
-
-if (!File.Exists("output/resumeEmbeddings.json"))
-{
-    var texts = resumeChunks
-        .Select(c => c.Content)
-        .ToList();
-
-    OpenAIEmbeddingCollection embeddings = embeddingClient.GenerateEmbeddings(texts);
-
-    var idToVectorMap = resumeChunks
-        .Select((chunk, index) => new { chunk.ChunkId, Index = index })
-        .ToDictionary(
-            x => x.ChunkId,
-            x => embeddings[x.Index].ToFloats().ToArray()
-        );
-
-    await File.WriteAllTextAsync("output/resumeEmbeddings.json", JsonSerializer.Serialize(idToVectorMap));
-}
-
-// ======================================================================
-
-
-
-
-
-var jdAgent = client.GetChatClient(model).AsIChatClient().AsAIAgent(options: new ChatClientAgentOptions
-{
-    Name = "JobDescriptionParser", // instruction to not fill in blanks if info isn't present (consider failing it)
-    ChatOptions = new()
-    {
-        ResponseFormat = ChatResponseFormat.ForJsonSchema<JobDescription>()
-    }
-});
-
-// Console.WriteLine($"\nReceived complete response from agent: {jdReponse}\n");
-
-// Manually put structured output into json files 
-
-// ============== Convert structured output into chunks
-// ==================== Resume
-// string resumeJsonString = File.ReadAllText("resume.json");
-// Resume resumeJson = JsonSerializer.Deserialize<Resume>(resumeJsonString, new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
-// var resumeChunks = new List<ResumeEmbeddingChunk>();
-// if (resumeJson != null)
-// {
-//     resumeChunks.Add(new()
-//     {
-//         Id = Guid.NewGuid().ToString(),
-//         Section = "Summary",
-//         Text = resumeJson.Summary
-//     });
-//     foreach (var skill in resumeJson.Skills)
-//     {
-//         resumeChunks.Add(new()
-//         {
-//             Id = Guid.NewGuid().ToString(),
-//             Section = "Skill",
-//             Text = skill
-//         });
-//     }
-
-//     foreach (var job in resumeJson.WorkExperience)
-//     {
-//         foreach (var responsibility in job.Responsibilities)
-//         {
-//             resumeChunks.Add(new()
-//             {
-//                 Id = Guid.NewGuid().ToString(),
-//                 Section = "WorkExperience | " + job.Position + " | " + job.Company,
-//                 Text = responsibility
-//             });
-//         }
-//     }
-// }
-// Console.Write("");
-
-string jdJsonString = File.ReadAllText("jd.json");
-
-JobDescription jobDescriptionJson = JsonSerializer.Deserialize<JobDescription>(jdJsonString, new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
-var jdChunk = new List<JobRequirementChunk>();
-if (jobDescriptionJson != null)
-{
-    // Summary
-    jdChunk.Add(new()
-    {
-        Id = Guid.NewGuid().ToString(),
-        Section = "Summary",
-        Text = jobDescriptionJson.Summary
-    });
-
-    // Responsibilities
-    foreach (var responsibility in jobDescriptionJson.Responsibilities)
-    {
-        jdChunk.Add(new()
-        {
-            Id = Guid.NewGuid().ToString(),
-            Section = "Responsibility",
-            Text = responsibility
-        });
-    }
-
-    // Required Qualifications
-    foreach (var qualification in jobDescriptionJson.RequiredQualifications)
-    {
-        jdChunk.Add(new()
-        {
-            Id = Guid.NewGuid().ToString(),
-            Section = "Required Qualification",
-            Text = qualification
-        });
-    }
-
-    // Preferred Qualifications
-    foreach (var qualification in jobDescriptionJson.PreferredQualifications)
-    {
-        jdChunk.Add(new()
-        {
-            Id = Guid.NewGuid().ToString(),
-            Section = "Preferred Qualification",
-            Text = qualification
-        });
-    }
-
-    // Skills
-    // foreach (var skill in jobDescriptionJson.Skills)
-    // {
-    //     resumeChunks.Add(new()
-    //     {
-    //         Id = Guid.NewGuid().ToString(),
-    //         Section = "Skill",
-    //         Text = skill
-    //     });
-    // }
-}
+await JobDescriptionProcessor.Process("""
+    Developer Experience | Location | Multiple Locations, United States | Job Number | 200007544-en-1
+    City | Multiple Locations | Team | Microsoft Superintelligence
+    Country
+    United States
+    Discipline
+    Software Engineering
+    Overview
+    Microsoft AI is looking for a Member of Technical Staff, Developer Experience to help build the next wave of capabilities of our personalized AI assistant, Copilot. We’re looking for someone who will bring an abundance of positive energy, empathy, and kindness to the team every day, in addition to being highly effective. The right candidate enjoys building world-class consumer experiences and products in a fast-paced environment. You will actively contribute to the development of AI models that are powering our innovative products. You will wear multiple hats and work on engineering, research, and everything in between. Your contributions will span model architecture, data curation, training and inference infrastructures, evaluation protocols, alignment and reinforcement learning from human feedback (RLHF), and many other exciting topics at the cutting edge of AI.  
+    Microsoft AI is building foundational models to develop novel responsible and efficient artificial general intelligence. The foundational models require large compute-capacity, and as a Member of Technical Staff, Developer Experience you will play a key role in strengthening the foundation of our machine learning development ecosystem. You’ll be responsible for improving the CI/CD system that powers the entire training codebase, designing and building tools that streamline model training workflows, and enhancing our cloud infrastructure to ensure scalability, reliability, and efficiency. You’ll also help host and optimize models for both inference and data generation use cases, enabling teams to iterate faster and deliver higher-quality results.  
+    As a key member of the core engineering team, you will contribute by introducing best practices that drive architectural improvements and shape the roadmap for critical software and hardware components. Your efforts will have a direct impact on achieving business objectives for a diverse user base and will help accelerate the next wave of AI-driven growth and innovation.
+    Microsoft AI
+    This role is part of Microsoft AI. Our Superintelligence team is a startup-like organization within Microsoft, dedicated to pushing the boundaries of artificial intelligence while maintaining a strong commitment to safety, responsibility, and human values.
+    Our mission is to build AI that amplifies human potential and empowers people around the world. We strive to deliver breakthroughs that advance science, education, productivity, and global well-being.
+    Thank you!
+    We’re also fortunate to partner with incredible product teams giving our models the chance to reach billions of users and create immense positive impact. If you’re a brilliant, highly-ambitious and low ego individual, you’ll fit right in—come and join us as we work on our next generation of models! 
+    Starting January 26, 2026, MAI employees are expected to work from a designated Microsoft office at least four days a week if they live within 50 miles (U.S.) or 25 miles (non-U.S., country-specific) of that location. This expectation is subject to local law and may vary by jurisdiction.
+    Responsibilities
+    Design, implement, and optimize CI/CD pipelines for large-scale ML training workloads. 
+    Build developer tools and automation to simplify training and evaluation workflows. 
+    Improve and maintain core infrastructure across multi-cloud environments. 
+    Deploy and manage model hosting systems for inference and data generation. 
+    Collaborate with cross-functional teams to drive best practices in reliability, testability, and performance. 
+    Care deeply about conversational AI and its deployment.  
+    Actively contribute to the development of AI models that are powering our innovative products.  
+    Find a path to get things done despite roadblocks to get your work into the hands of users quickly and iteratively.  
+    Enjoy working in a fast-paced, design-driven, product development cycle.  
+    Embody our Culture and Values.
+    Qualifications
+    Required Qualifications: 
+    Bachelor’s Degree in Computer Science, or related technical discipline AND 6+ years technical engineering experience with coding in languages including, but not limited to, C, C++, C#, Java, JavaScript, or Python
+    OR equivalent experience.
+    Preferred Qualifications:
+    Bachelor’s Degree in Computer Science or related technical field AND 12+ years technical engineering experience with coding in languages including, but not limited to, C, C++, C#, Java, JavaScript, or Python OR Master’s Degree in Computer Science or related technical field AND 8+ years technical engineering experience with coding in languages including, but not limited to, C, C++, C#, Java, JavaScript, or Python 
+    OR equivalent experience.  
+    Software Engineering IC5 – The typical base pay range for this role across the U.S. is USD $142,800 – $274,800 per year. There is a different range applicable to specific work locations, within the San Francisco Bay area and New York City metropolitan area, and the base pay range for this role in those locations is USD $188,000 – $304,200 per year.
+    Certain roles may be eligible for benefits and other compensation. Find additional benefits and pay information here:
+    https://careers.microsoft.com/us/en/us-corporate-pay
+    Software Engineering IC4 – The typical base pay range for this role across the U.S. is USD $119,800 – $234,700 per year. There is a different range applicable to specific work locations, within the San Francisco Bay area and New York City metropolitan area, and the base pay range for this role in those locations is USD $160,200 – $261,000 per year.
+    Certain roles may be eligible for benefits and other compensation. Find additional benefits and pay information here:
+    https://careers.microsoft.com/us/en/us-corporate-pay
+    This position will be open for a minimum of 5 days, with applications accepted on an ongoing basis until the position is filled.
+    Microsoft is an equal opportunity employer. All qualified applicants will receive consideration for employment without regard to age, ancestry, citizenship, color, family or medical care leave, gender identity or expression, genetic information, immigration status, marital status, medical condition, national origin, physical or mental disability, political affiliation, protected veteran or military status, race, ethnicity, religion, sex (including pregnancy), sexual orientation, or any other characteristic protected by applicable local laws, regulations and ordinances. If you need assistance with religious accommodations and/or a reasonable accommodation due to a disability during the application process, read more about requesting accommodations.
+    """, resumeAgent, embeddingClient);
 
 
-// ============== Store chunks into json files
-// ==================== Resume
-// if (!File.Exists("/Users/jasmin/Desktop/resume-tailor/parser/resumeEmbeddings.json"))
-// {
-//     var texts = resumeChunks
-//         .Select(c => c.Text)
-//         .ToList();
+// TODO: Continue here
 
-//     OpenAIEmbeddingCollection response2 = embeddingClient.GenerateEmbeddings(texts);
-//     int i = 0;
-//     foreach (OpenAIEmbedding embedding in response2)
-//     {
-//         resumeChunks[i].Vector = embedding.ToFloats().ToArray();
-//         i++;
-//     }
-
-//     var json12 = JsonSerializer.Serialize(resumeChunks);
-
-//     await File.WriteAllTextAsync("resumeEmbeddings.json", json12);
-// }
+// var resumeJson = await File.ReadAllTextAsync("output/resumeEmbeddings.json");
+// var resumeChunks = JsonSerializer.Deserialize(resumeJson)!;
 
 
-// ==================== JD
-if (!File.Exists("/Users/jasmin/Desktop/resume-tailor/parser/jobEmbeddings.json"))
-{
-    var jdTexts = jdChunk
-        .Select(c => c.Text)
-        .ToList();
-
-    OpenAIEmbeddingCollection response3 = embeddingClient.GenerateEmbeddings(jdTexts);
-    int j = 0;
-    foreach (OpenAIEmbedding embedding in response3)
-    {
-        jdChunk[j].Vector = embedding.ToFloats().ToArray();
-        j++;
-    }
-
-    var json1 = JsonSerializer.Serialize(jdChunk);
-
-    await File.WriteAllTextAsync("jobEmbeddings.json", json1);
-}
-
-
-
-
-// TODO: Load from JSON
-
-var json = await File.ReadAllTextAsync("resumeEmbeddings.json");
-
-// TODO: BUG: not picking up vectors
-var resumeChunks2 =
-    JsonSerializer.Deserialize<List<ResumeChunk>>(json)!;
-
-
-var json2 = await File.ReadAllTextAsync("jobEmbeddings.json");
-
-var jdChunks2 =
-    JsonSerializer.Deserialize<List<ResumeChunk>>(json2)!;
+// var jdJson = await File.ReadAllTextAsync("output/jobEmbeddings.json");
+// var jdChunks = JsonSerializer.Deserialize<List<ResumeChunk>>(jdJson)!;
 
 // TODO: Get the cosine calculation
 
 
-// TODO: Loop over JD chunk and see if there's any match with points on resume 
-// foreach (var requirement in job.Requirements)
-// {
-//     var matches = resumeChunks
-//         .Select(chunk => new 
-//         {
-//             Chunk = chunk,
-//             Score = CosineSimilarity(
-//                 requirement.Embedding,
-//                 chunk.Embedding)
-//         })
-//         .OrderByDescending(x => x.Score)
-//         .Take(3);
-// }
 
 // var matchesPerRequirement = new Dictionary<string, List<(ResumeChunk Chunk, double Score)>>();
 // foreach (var requirement in jdChunks2)
@@ -321,13 +173,7 @@ static double CalculateCosineSimilarity(float[] vectorA, float[] vectorB)
 
 
 
-public class JobRequirementChunk
-{
-    public string Id { get; set; } = "";
-    public string Section { get; set; } = "";
-    public string Text { get; set; } = "";
-    public float[] Vector { get; set; } = [];
-}
+
 
 
 
