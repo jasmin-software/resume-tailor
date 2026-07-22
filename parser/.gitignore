@@ -484,3 +484,4 @@ $RECYCLE.BIN/
 
 input/
 output/
+appsettings.Development.json
