@@ -17,13 +17,13 @@ public class JobDescriptionProcessor
 
     private async static Task<JobDescription> Parse(string jdString, AIAgent agent)
     {
-        // via LLM (NOTE: empty fields are empty list)
-        var agentResponse = await agent.RunAsync(jdString);
-        JobDescription parsedJd = JsonSerializer.Deserialize<JobDescription>(agentResponse.Text, new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
+        // via LLM (NOTE: empty fields are empty list), get a local copy first
+        // var agentResponse = await agent.RunAsync(jdString);
+        // JobDescription parsedJd = JsonSerializer.Deserialize<JobDescription>(agentResponse.Text, new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
 
         // or locally (NOTE: empty fields are null)
-        // var jdJson = File.ReadAllText("output/jd.json");
-        // JobDescription parsedJd = JsonSerializer.Deserialize<JobDescription>(jdJson, new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
+        var jdJson = File.ReadAllText("output/jd.json");
+        JobDescription parsedJd = JsonSerializer.Deserialize<JobDescription>(jdJson, new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
 
         return parsedJd;
     }
@@ -36,7 +36,7 @@ public class JobDescriptionProcessor
             // Summary
             result.Add(new()
             {
-                ChunkId = Guid.NewGuid().ToString(),
+                ChunkId = Guid.NewGuid(),
                 Section = "Summary",
                 Content = jd.Summary
             });
@@ -46,7 +46,7 @@ public class JobDescriptionProcessor
             {
                 result.Add(new()
                 {
-                    ChunkId = Guid.NewGuid().ToString(),
+                    ChunkId = Guid.NewGuid(),
                     Section = "Responsibility",
                     Content = responsibility
                 });
@@ -57,7 +57,7 @@ public class JobDescriptionProcessor
             {
                 result.Add(new()
                 {
-                    ChunkId = Guid.NewGuid().ToString(),
+                    ChunkId = Guid.NewGuid(),
                     Section = "Required Qualification",
                     Content = qualification
                 });
@@ -68,7 +68,7 @@ public class JobDescriptionProcessor
             {
                 result.Add(new()
                 {
-                    ChunkId = Guid.NewGuid().ToString(),
+                    ChunkId = Guid.NewGuid(),
                     Section = "Preferred Qualification",
                     Content = qualification
                 });
@@ -79,7 +79,7 @@ public class JobDescriptionProcessor
             {
                 result.Add(new()
                 {
-                    ChunkId = Guid.NewGuid().ToString(),
+                    ChunkId = Guid.NewGuid(),
                     Section = "Skill",
                     Content = skill
                 });
@@ -94,6 +94,11 @@ public class JobDescriptionProcessor
 
     private async static Task GetEmbedding(List<JobDescriptionChunk> jdChunks, EmbeddingClient embeddingClient)
     {
+        if (File.Exists("output/jdChunks.json"))
+        {
+            var jdChunkJson = await File.ReadAllTextAsync("output/jdChunks.json");
+            jdChunks = JsonSerializer.Deserialize<List<JobDescriptionChunk>>(jdChunkJson)!;
+        }
         if (!File.Exists("output/jdEmbeddings.json"))
         {
             var texts = jdChunks
@@ -102,24 +107,34 @@ public class JobDescriptionProcessor
 
             OpenAIEmbeddingCollection embeddings = embeddingClient.GenerateEmbeddings(texts);
 
-            var idToVectorMap = jdChunks
-                .Select((chunk, index) => new { chunk.ChunkId, Index = index })
-                .ToDictionary(
-                    x => x.ChunkId,
-                    x => embeddings[x.Index].ToFloats().ToArray()
-                );
+            var jdEmbeddings = jdChunks
+                .Select((chunk, index) => new JobDescriptionEmbedding
+                {
+                    ChunkId = chunk.ChunkId,
+                    Vectors = embeddings[index].ToFloats().ToArray()
+                })
+                .ToList();
 
-            await File.WriteAllTextAsync("output/resumeEmbeddings.json", JsonSerializer.Serialize(idToVectorMap));
+            await File.WriteAllTextAsync(
+                "output/jdEmbeddings.json",
+                JsonSerializer.Serialize(jdEmbeddings));
         }
     }
 
 
     public class JobDescriptionChunk
     {
-        public string ChunkId { get; set; } = "";
+        public Guid ChunkId { get; set; } = Guid.Empty;
         public string JobDescriptionId { get; set; } = "";
         public string Section { get; set; } = "";
         public string Content { get; set; } = "";
+    }
+
+    public class JobDescriptionEmbedding
+    {
+        public Guid ChunkId { get; set; } = Guid.Empty;
+
+        public float[] Vectors { get; set; } = [];
     }
 
 }

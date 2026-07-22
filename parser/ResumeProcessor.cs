@@ -37,12 +37,13 @@ public class ResumeProcessor
     private async static Task<Resume> Parse(string resumeString, AIAgent agent)
     {
         // via LLM (NOTE: empty fields are empty list)
-        var agentResponse = await agent.RunAsync(resumeString);
-        Resume parsedResume = JsonSerializer.Deserialize<Resume>(agentResponse.Text, new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
+        // TODO: Bug: date issue? cannot parse. Compare with resume.json
+        // var agentResponse = await agent.RunAsync(resumeString);
+        // Resume parsedResume = JsonSerializer.Deserialize<Resume>(agentResponse.Text, new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
 
         // or locally (NOTE: empty fields are null)
-        // var resumeJson = File.ReadAllText("output/resume.json");
-        // Resume parsedResume = JsonSerializer.Deserialize<Resume>(resumeJson, new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
+        var resumeJson = File.ReadAllText("output/resume.json");
+        Resume parsedResume = JsonSerializer.Deserialize<Resume>(resumeJson, new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
 
         return parsedResume;
     }
@@ -54,7 +55,7 @@ public class ResumeProcessor
         {
             result.Add(new()
             {
-                ChunkId = Guid.NewGuid().ToString(),
+                ChunkId = Guid.NewGuid(),
                 ResumeId = resume.Id,
                 Section = "Summary",
                 Content = resume.Summary
@@ -63,7 +64,7 @@ public class ResumeProcessor
             {
                 result.Add(new()
                 {
-                    ChunkId = Guid.NewGuid().ToString(),
+                    ChunkId = Guid.NewGuid(),
                     ResumeId = resume.Id,
                     Section = "Skill",
                     Content = skill
@@ -76,7 +77,7 @@ public class ResumeProcessor
                 {
                     result.Add(new()
                     {
-                        ChunkId = Guid.NewGuid().ToString(),
+                        ChunkId = Guid.NewGuid(),
                         ResumeId = resume.Id,
                         Section = job.Position + " at " + job.Company,
                         Content = responsibility
@@ -93,6 +94,11 @@ public class ResumeProcessor
 
     private async static Task GetEmbedding(List<ResumeChunk> resumeChunks, EmbeddingClient embeddingClient)
     {
+        if (File.Exists("output/resumeChunks.json"))
+        {
+            var resumeChunkJson = await File.ReadAllBytesAsync("output/resumeChunks.json");
+            resumeChunks = JsonSerializer.Deserialize<List<ResumeChunk>>(resumeChunkJson)!;
+        }
         if (!File.Exists("output/resumeEmbeddings.json"))
         {
             var texts = resumeChunks
@@ -101,22 +107,32 @@ public class ResumeProcessor
 
             OpenAIEmbeddingCollection embeddings = embeddingClient.GenerateEmbeddings(texts);
 
-            var idToVectorMap = resumeChunks
-                .Select((chunk, index) => new { chunk.ChunkId, Index = index })
-                .ToDictionary(
-                    x => x.ChunkId,
-                    x => embeddings[x.Index].ToFloats().ToArray()
-                );
+            var resumeEmbeddings = resumeChunks
+                .Select((chunk, index) => new ResumeEmbedding
+                {
+                    ChunkId = chunk.ChunkId,
+                    Vectors = embeddings[index].ToFloats().ToArray()
+                })
+                .ToList();
 
-            await File.WriteAllTextAsync("output/resumeEmbeddings.json", JsonSerializer.Serialize(idToVectorMap));
+            await File.WriteAllTextAsync(
+                "output/resumeEmbeddings.json",
+                JsonSerializer.Serialize(resumeEmbeddings));
         }
     }
 }
 
 public class ResumeChunk
 {
-    public string ChunkId { get; set; } = "";
+    public Guid ChunkId { get; set; } = Guid.Empty;
     public string ResumeId { get; set; } = "";
     public string Section { get; set; } = "";
     public string Content { get; set; } = "";
+}
+
+public class ResumeEmbedding
+{
+    public Guid ChunkId { get; set; } = Guid.Empty;
+
+    public float[] Vectors { get; set; } = [];
 }
